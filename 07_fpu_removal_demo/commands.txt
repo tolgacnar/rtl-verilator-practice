@@ -1,0 +1,80 @@
+FPU DEMO — KOMUTLAR
+====================
+
+Dosyalar:  fpu_demo.sv  (senin sarmalayıcın)
+           float_mul.sv  (IEEE-754 carpici)
+
+Once klasore gir:
+
+cd ~/vortex_rtl_practice/07_fpu_removal_demo
+
+
+--------------------------------------------------------------------
+1) LINT  (sentezden once, hizli hata kontrolu)
+--------------------------------------------------------------------
+
+FPU kapali:
+
+verilator --lint-only -Wall fpu_demo.sv float_mul.sv --top-module fpu_demo
+
+FPU acik:
+
+verilator --lint-only -Wall -DDEMO_FPU_ENABLE fpu_demo.sv float_mul.sv --top-module fpu_demo
+
+Ikisi de temiz gecmeden sentezle ugrasma.
+
+
+--------------------------------------------------------------------
+2) SENTEZ
+--------------------------------------------------------------------
+
+FPU kapali:
+
+yosys -p "read_verilog -sv fpu_demo.sv float_mul.sv; synth_xilinx -top fpu_demo; stat"
+
+FPU acik:
+
+yosys -p "read_verilog -sv -DDEMO_FPU_ENABLE fpu_demo.sv float_mul.sv; synth_xilinx -top fpu_demo; stat"
+
+
+--------------------------------------------------------------------
+3) CIKTIYI DOSYAYA KAYDETMEK ISTERSEN
+--------------------------------------------------------------------
+
+yosys -p "read_verilog -sv fpu_demo.sv float_mul.sv; synth_xilinx -top fpu_demo; stat" > synth_off.log 2>&1
+
+yosys -p "read_verilog -sv -DDEMO_FPU_ENABLE fpu_demo.sv float_mul.sv; synth_xilinx -top fpu_demo; stat" > synth_on.log 2>&1
+
+Sonra sadece son ozeti gormek icin:
+
+tail -30 synth_off.log
+tail -30 synth_on.log
+
+
+--------------------------------------------------------------------
+NEYE BAKACAKSIN
+--------------------------------------------------------------------
+
+Ciktinin sonundaki  === fpu_demo ===  blogu tum hiyerarsiyi kapsar.
+Oradaki "Number of cells" listesine bak.
+
+Kapali surumde beklenen:
+    CARRY4, LUT2, FDRE, IBUF, OBUF        (toplayici + registerlar)
+
+Acik surumde beklenen:
+    yukaridakiler + DSP48E1               (mantissa carpimi)
+    + belirgin artmis LUT ve MUX sayisi   (normalize, paketleme)
+
+
+--------------------------------------------------------------------
+NOTLAR
+--------------------------------------------------------------------
+
+- Makro read_verilog'a veriliyor (-DDEMO_FPU_ENABLE), synth_xilinx'e degil.
+  Cunku `ifdef okuma asamasinda cozuluyor.
+
+- Dosya adi ile modul adi eslesmelidir. Modul adin "fpu_demo" ise dosya
+  "fpu_demo.sv" olmali; yoksa Verilator DECLFILENAME uyarisi verir.
+
+- verilator PATH'te olmali. Degilse tam yol:
+      ~/tools/verilator/bin/verilator

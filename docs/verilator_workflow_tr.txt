@@ -1,0 +1,229 @@
+====================================================================
+RTL TASARIM + VERILATOR SIMULASYON TUTORIAL (Terminal Tabanli Akis)
+====================================================================
+
+GENEL AKIS (Vivado/Questa GUI karsiligi):
+  1. Klasor ac              -> "New Project"
+  2. Design dosyasi yaz      -> "Add Sources: Design"
+  3. Lint kontrolu           -> Vivado'nun otomatik syntax check'i
+  4. Testbench dosyasi yaz   -> "Add Sources: Simulation"
+  5. Derle (compile)         -> "Run Simulation" oncesi build
+  6. Calistir (simulate)     -> "Run Simulation" / "Run All"
+  7. Waveform uret ve ac     -> Waveform penceresi
+
+Not: verilator sistemde PATH'e eklenmemis. Asagidaki komutlarda
+tam yol kullaniliyor: ~/tools/verilator/bin/verilator
+Kalici cozum icin en alttaki "PATH KISALTMA" bolumune bak.
+
+--------------------------------------------------------------------
+ADIM 1 - KLASOR AC
+--------------------------------------------------------------------
+mkdir -p ~/vortex_rtl_practice/02_adder
+cd ~/vortex_rtl_practice/02_adder
+
+Aciklama: mkdir -p klasoru olusturur (varsa hata vermez), cd icine
+girer. Bundan sonraki tum komutlar bu klasorde calisir. Kontrol
+etmek istersen: pwd
+
+--------------------------------------------------------------------
+ADIM 2 - DESIGN (RTL) DOSYASINI OLUSTUR
+--------------------------------------------------------------------
+nano adder.sv
+(veya: code adder.sv  -> VS Code ile acar)
+
+Icine yaz:
+
+------------------------------------------------------
+module adder #(
+    parameter WIDTH = 32
+) (
+    input  logic             clk,
+    input  logic             rst,
+    input  logic [WIDTH-1:0] a,
+    input  logic [WIDTH-1:0] b,
+    output logic [WIDTH-1:0] sum
+);
+    always_ff @(posedge clk) begin
+        if (rst) sum <= '0;
+        else     sum <= a + b;
+    end
+endmodule
+------------------------------------------------------
+
+Kaydet ve cik:
+  nano ise: Ctrl+X, sonra Y, sonra Enter
+  VS Code ise: Ctrl+S
+
+--------------------------------------------------------------------
+ADIM 3 - LINT KONTROLU (henuz simulasyon degil)
+--------------------------------------------------------------------
+~/tools/verilator/bin/verilator --lint-only -Wall adder.sv
+
+Aciklama: Sadece sozdizimi/semantik hata var mi bakar, hicbir binary
+uretmez. "kullanilmayan sinyal", "genislik uyusmazligi" gibi
+sorunlari burada yakalarsin. Sadece "Verilation Report" satirlari
+cikiyorsa temizsin demektir.
+
+--------------------------------------------------------------------
+ADIM 4 - TESTBENCH (SIMULASYON) DOSYASINI OLUSTUR
+--------------------------------------------------------------------
+nano tb_adder.cpp
+
+Icine yaz:
+
+------------------------------------------------------
+#include "Vadder.h"
+#include "verilated.h"
+#include <cstdio>
+
+static void tick(Vadder* dut) {
+    dut->clk = 0; dut->eval();
+    dut->clk = 1; dut->eval();  // posedge burada -> always_ff tetiklenir
+}
+
+int main(int argc, char** argv) {
+    Verilated::commandArgs(argc, argv);
+    auto* dut = new Vadder;
+
+    dut->rst = 1;
+    tick(dut);
+    dut->rst = 0;
+
+    struct TestCase { uint32_t a, b, expected; };
+    TestCase tests[] = {
+        {5, 7, 12},
+        {0, 0, 0},
+        {0xFFFFFFFF, 1, 0},
+        {123456789, 987654321, 123456789u + 987654321u},
+    };
+
+    int failures = 0;
+    for (auto& t : tests) {
+        dut->a = t.a;
+        dut->b = t.b;
+        tick(dut);
+
+        bool ok = (dut->sum == t.expected);
+        printf("a=%u b=%u -> sum=%u (beklenen=%u) %s\n",
+               t.a, t.b, dut->sum, t.expected, ok ? "OK" : "HATA");
+        if (!ok) failures++;
+    }
+
+    delete dut;
+    if (failures) { printf("%d test basarisiz\n", failures); return 1; }
+    printf("Tum testler gecti\n");
+    return 0;
+}
+------------------------------------------------------
+
+Aciklama: Verilator, adder.sv'yi "Vadder" adinda bir C++ sinifina
+cevirir (bunu bir sonraki adimda derleme sirasinda uretecek). Sen bu
+sinifi elle surersin: clk'i 0 yap eval(), clk'i 1 yap eval() (bu
+posedge demek), giris ata, cikisi oku.
+
+--------------------------------------------------------------------
+ADIM 5 - DERLEME (BUILD)
+--------------------------------------------------------------------
+~/tools/verilator/bin/verilator \
+  --cc --exe --build -Wall \
+  --top-module adder \
+  --Mdir obj_dir \
+  adder.sv tb_adder.cpp \
+  -o Vadder
+
+Flag aciklamalari:
+  --cc            SystemVerilog'u C++'a cevir
+  --exe           verdigin .cpp dosyalarini da derleyip binary'ye bagla
+  --build         otomatik make calistir (Makefile uretip elle
+                  calistirmana gerek kalmaz)
+  -Wall           tum lint uyarilarini ac
+  --top-module    hangi modulun DUT (test edilecek tasarim) oldugunu sec
+  --Mdir obj_dir  uretilen ara dosyalari/binary'yi obj_dir/ altina koy
+  -o Vadder       cikti binary'nin adi
+
+Sonuc: obj_dir/Vadder adinda calistirilabilir bir program olusur.
+
+--------------------------------------------------------------------
+ADIM 6 - CALISTIR (SIMULASYONU KOS)
+--------------------------------------------------------------------
+./obj_dir/Vadder
+
+Aciklama: Bu, GUI'deki "Run Simulation" butonuna basmaya karsilik
+gelir. Testbench icindeki printf() satirlari ekrana basilir, sonda
+"Tum testler gecti" ya da "N test basarisiz" yazar.
+
+Tasarimda degisiklik yaptiginda (adder.sv'yi duzenlersen) sadece
+ADIM 5'i tekrar calistirman yeterli, obj_dir/ zaten var oldugu icin
+sadece degisen kisimlar yeniden derlenir (incremental build).
+
+--------------------------------------------------------------------
+ADIM 7 - WAVEFORM (DALGA FORMU) URETME VE GORME (opsiyonel)
+--------------------------------------------------------------------
+GTKWave kurulu degil, once kur:
+  sudo apt install gtkwave
+
+7a) Verilator komutuna --trace ekle (ADIM 5'i degistir):
+
+~/tools/verilator/bin/verilator \
+  --cc --exe --build -Wall --trace \
+  --top-module adder \
+  --Mdir obj_dir \
+  adder.sv tb_adder.cpp \
+  -o Vadder
+
+7b) tb_adder.cpp'ye trace kodu ekle (dosyanin basina ve main() icine):
+
+  #include "verilated_vcd_c.h"   // en ustteki include'lara ekle
+
+main() icinde, "auto* dut = new Vadder;" satirindan hemen sonra:
+
+  Verilated::traceEverOn(true);
+  VerilatedVcdC* tfp = new VerilatedVcdC;
+  dut->trace(tfp, 99);
+  tfp->open("wave.vcd");
+
+tick() fonksiyonunu su hale getir (zaman sayaci ile dump ekle):
+
+  static vluint64_t sim_time = 0;
+  static void tick(Vadder* dut, VerilatedVcdC* tfp) {
+      dut->clk = 0; dut->eval(); tfp->dump(sim_time++);
+      dut->clk = 1; dut->eval(); tfp->dump(sim_time++);
+  }
+
+  (not: tick() cagrilarina artik tfp parametresini de gecmen lazim,
+   ornegin: tick(dut, tfp);)
+
+main()'in sonunda, "delete dut;" satirindan once:
+
+  tfp->close();
+
+7c) Yeniden derle (ADIM 5'teki --trace'li komut) ve calistir (ADIM 6).
+Bu, calisma klasorunde wave.vcd dosyasi uretir.
+
+7d) Ac ve incele:
+  gtkwave wave.vcd
+
+GTKWave acilinca sol tarafta "adder" modulunu secip clk/rst/a/b/sum
+sinyallerini waveform paneline surukle - Questa/Vivado'daki waveform
+penceresiyle ayni mantik, sadece ayri bir program.
+
+--------------------------------------------------------------------
+OZET - HER SEFERINDE TEKRARLANACAK DONGU
+--------------------------------------------------------------------
+1) adder.sv'yi duzenle (tasarimda degisiklik)
+2) (opsiyonel) lint:      ~/tools/verilator/bin/verilator --lint-only -Wall adder.sv
+3) derle:                 ADIM 5'teki verilator komutu
+4) calistir:               ./obj_dir/Vadder
+5) (opsiyonel) waveform:  gtkwave wave.vcd
+
+--------------------------------------------------------------------
+PATH KISALTMA (opsiyonel, kalici)
+--------------------------------------------------------------------
+Her seferinde ~/tools/verilator/bin/verilator yazmak yerine sadece
+"verilator" yazmak istersen, ~/.bashrc dosyasinin sonuna sunu ekle:
+
+  export PATH=$HOME/tools/verilator/bin:$PATH
+
+Sonra terminali yeniden ac ya da: source ~/.bashrc
+Bundan sonra sadece "verilator ..." yazman yeterli olur.
+====================================================================
