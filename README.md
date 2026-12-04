@@ -42,7 +42,7 @@ See `07_fpu_removal_demo/commands.txt` for the synthesis steps.
 mapping each Vivado/Questa GUI step to its terminal equivalent.
 
 The larger follow-up study on the real Vortex GPU lives in
-[vortex-fpu-gating-dse](https://github.com/tolga5106c-cmyk/vortex-fpu-gating-dse).
+[vortex-fpu-gating-dse](https://github.com/tolgacnar/vortex-fpu-gating-dse).
 
 ## Tools
 
